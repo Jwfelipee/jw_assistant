@@ -6,6 +6,7 @@ import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AssignmentRole, PartTopic } from "@jw/shared";
 import { AddWeekPartModal } from "@/components/add-week-part-modal";
 import { ParticipantPicker } from "@/components/participant-picker";
+import { S89Export } from "@/components/s89-export";
 import { SortableWeekParts } from "@/components/sortable-week-parts";
 import { listPartTypes, type PartTypeDto } from "@/lib/catalog";
 import {
@@ -49,6 +50,14 @@ const TOPIC_ORDER: PartTopic[] = [
   PartTopic.MINISTRY,
   PartTopic.CHRISTIAN_LIFE,
 ];
+
+/** Partes de estudante (Leitura da Bíblia e FSM) recebem o S-89. */
+function isStudentPart(part: WeekPartView): boolean {
+  return (
+    part.countsAsMinistryPractice &&
+    part.slots.some((s) => s.role === AssignmentRole.TITULAR)
+  );
+}
 
 type PendingConfirm = {
   slotId: string;
@@ -589,6 +598,17 @@ export default function WeekSchedulePage({ params }: PageProps) {
             );
           })}
         </ul>
+
+        {isStudentPart(part) ? (
+          <div className={btnRowClass}>
+            <S89Export
+              partId={part.id}
+              ready={part.slots.some(
+                (s) => s.role === AssignmentRole.TITULAR && s.participantId,
+              )}
+            />
+          </div>
+        ) : null}
       </>
     );
   }
