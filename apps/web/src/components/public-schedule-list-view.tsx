@@ -5,6 +5,7 @@ import {
   formatPublicParticipantName,
   type PublicScheduleView,
 } from "@/lib/public-schedule";
+import { S89Export } from "@/components/s89-export";
 import { formatDateBr, formatYearMonthLabel } from "@/lib/schedule";
 import { btnPrimary, btnRowClass } from "@/lib/ui";
 
@@ -77,7 +78,7 @@ export function PublicScheduleListView({
                 <ul className="flex flex-col gap-[var(--space-3)]">
                   {parts.map((part) => (
                     <li
-                      key={`${part.partTypeLabel}-${part.title}`}
+                      key={part.id}
                       className="rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-subtle)] px-[var(--space-4)] py-[var(--space-3)]"
                     >
                       <p className="font-medium text-[var(--ink)]">{part.title}</p>
@@ -96,6 +97,11 @@ export function PublicScheduleListView({
                           </li>
                         ))}
                       </ul>
+                      {part.s89Available ? (
+                        <div className={`${btnRowClass} mt-[var(--space-2)]`}>
+                          <S89Export partId={part.id} ready source="public" />
+                        </div>
+                      ) : null}
                     </li>
                   ))}
                 </ul>

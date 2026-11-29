@@ -13,6 +13,9 @@ export type PublicSlotView = {
 };
 
 export type PublicPartView = {
+  id: string;
+  /** Parte de estudante com titular designado: pode exportar o S-89. */
+  s89Available: boolean;
   partTypeLabel: string;
   title: string;
   topic: PartTopic;

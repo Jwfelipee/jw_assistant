@@ -1,9 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
-import {
-  AssignmentRole,
-  PartTopic,
-  prisma,
-} from '@jw/database';
+import { AssignmentRole, PartTopic, prisma } from '@jw/database';
 import { ScheduleService } from '../schedule/schedule.service';
 import { SettingsService } from '../settings/settings.service';
 import { PublicScheduleService } from './public-schedule.service';
@@ -15,6 +11,9 @@ jest.mock('@jw/database', () => {
     prisma: {
       week: {
         findMany: jest.fn(),
+      },
+      weekPart: {
+        findUnique: jest.fn(),
       },
     },
   };
@@ -303,6 +302,65 @@ describe('PublicScheduleService', () => {
       expect(JSON.stringify(view)).not.toContain('phone');
       expect(JSON.stringify(view)).not.toContain('participantId');
       expect(JSON.stringify(view)).not.toContain('slot-internal');
+    });
+  });
+
+  describe('assertPartIsPublic', () => {
+    // 18/09/2026 (sexta): semana ISO 14–20/09, mês 2026-09.
+    const now = new Date(2026, 8, 18);
+    const partRow = (meetingDate: string, year: number, month: number) => ({
+      week: {
+        meetingDate: new Date(`${meetingDate}T00:00:00.000Z`),
+        month: { year, month },
+      },
+    });
+
+    it('aceita parte da semana atual', async () => {
+      mockedPrisma.weekPart.findUnique.mockResolvedValue(
+        partRow('2026-09-17', 2026, 9) as never,
+      );
+      await expect(service.assertPartIsPublic('p1', now)).resolves.toBe(
+        undefined,
+      );
+    });
+
+    it('aceita parte do próximo mês quando o link está ativo', async () => {
+      mockedPrisma.weekPart.findUnique.mockResolvedValue(
+        partRow('2026-10-22', 2026, 10) as never,
+      );
+      await expect(
+        service.assertPartIsPublic('p1', now),
+      ).resolves.toBeUndefined();
+    });
+
+    it('recusa parte fora dos períodos públicos', async () => {
+      mockedPrisma.weekPart.findUnique.mockResolvedValue(
+        partRow('2026-12-03', 2026, 12) as never,
+      );
+      await expect(service.assertPartIsPublic('p1', now)).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+
+    it('recusa quando o link do período está desativado', async () => {
+      settingsService.get.mockResolvedValue({
+        ...enabledSettings,
+        publicLinkCurrentWeekEnabled: false,
+        publicLinkCurrentMonthEnabled: false,
+      });
+      mockedPrisma.weekPart.findUnique.mockResolvedValue(
+        partRow('2026-09-17', 2026, 9) as never,
+      );
+      await expect(service.assertPartIsPublic('p1', now)).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+
+    it('recusa parte inexistente', async () => {
+      mockedPrisma.weekPart.findUnique.mockResolvedValue(null as never);
+      await expect(service.assertPartIsPublic('nope', now)).rejects.toThrow(
+        NotFoundException,
+      );
     });
   });
 });

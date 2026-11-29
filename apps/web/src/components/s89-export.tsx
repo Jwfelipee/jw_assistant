@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import {
-  S89_ROOM_LABELS,
   canCopyImage,
   canShareFiles,
   copyS89Image,
@@ -10,21 +9,22 @@ import {
   saveFile,
   shareFile,
   type S89Format,
-  type S89Room,
+  type S89Source,
 } from "@/lib/s89-export";
-import { btnOutline, btnPrimary, btnRowClass, fieldClass } from "@/lib/ui";
+import { btnOutline, btnPrimary, btnRowClass } from "@/lib/ui";
 
 type Props = {
   partId: string;
   /** false quando o titular ainda não foi designado. */
   ready: boolean;
+  /** Rota usada para gerar o arquivo (padrão: autenticada). */
+  source?: S89Source;
 };
 
 type Status = { kind: "ok" | "error"; text: string } | null;
 
-export function S89Export({ partId, ready }: Props) {
+export function S89Export({ partId, ready, source = "admin" }: Props) {
   const [open, setOpen] = useState(false);
-  const [room, setRoom] = useState<S89Room>("principal");
   const [busy, setBusy] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>(null);
   const [copySupported, setCopySupported] = useState(false);
@@ -54,25 +54,25 @@ export function S89Export({ partId, ready }: Props) {
   const onCopy = () =>
     run("copy", async () => {
       try {
-        await copyS89Image(partId, room);
+        await copyS89Image(partId, source);
         return "Imagem copiada. É só colar na conversa.";
       } catch (err) {
         // Erro da API: repassa. Sem permissão de clipboard: baixa a imagem.
         if (!(err instanceof DOMException)) throw err;
-        saveFile(await fetchS89(partId, "png", room));
+        saveFile(await fetchS89(partId, "png", source));
         return "Não deu para copiar neste navegador; a imagem foi baixada.";
       }
     });
 
   const onDownload = (format: S89Format) =>
     run(`download-${format}`, async () => {
-      saveFile(await fetchS89(partId, format, room));
+      saveFile(await fetchS89(partId, format, source));
       return format === "pdf" ? "PDF baixado." : "Imagem baixada.";
     });
 
   const onShare = (format: S89Format) =>
     run(`share-${format}`, async () => {
-      await shareFile(await fetchS89(partId, format, room));
+      await shareFile(await fetchS89(partId, format, source));
       return "Compartilhado.";
     });
 
@@ -107,20 +107,6 @@ export function S89Export({ partId, ready }: Props) {
           Fechar
         </button>
       </div>
-      <label className="text-label">
-        Local
-        <select
-          className={`${fieldClass} mt-[var(--space-1)]`}
-          value={room}
-          onChange={(e) => setRoom(e.target.value as S89Room)}
-        >
-          {(Object.keys(S89_ROOM_LABELS) as S89Room[]).map((r) => (
-            <option key={r} value={r}>
-              {S89_ROOM_LABELS[r]}
-            </option>
-          ))}
-        </select>
-      </label>
       <div className={btnRowClass}>
         {copySupported ? (
           <button
