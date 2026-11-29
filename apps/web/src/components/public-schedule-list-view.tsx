@@ -5,9 +5,10 @@ import {
   formatPublicParticipantName,
   type PublicScheduleView,
 } from "@/lib/public-schedule";
+import { S140Export } from "@/components/s140-export";
 import { S89Export } from "@/components/s89-export";
 import { formatDateBr, formatYearMonthLabel } from "@/lib/schedule";
-import { btnPrimary, btnRowClass } from "@/lib/ui";
+import { btnOutline, btnRowClass } from "@/lib/ui";
 
 const TOPIC_ORDER: PartTopic[] = [
   PartTopic.OUT_OF_TOPIC,
@@ -38,13 +39,22 @@ export function PublicScheduleListView({
   view,
   onPrintMode,
 }: PublicScheduleListViewProps) {
+  const monthSlug =
+    view.scope === "current-month"
+      ? "este-mes"
+      : view.scope === "next-month"
+        ? "proximo-mes"
+        : null;
+
   return (
     <div className="flex flex-col gap-[var(--space-5)]">
       <div className={btnRowClass}>
-        <button type="button" className={btnPrimary} onClick={onPrintMode}>
+        <button type="button" className={btnOutline} onClick={onPrintMode}>
           Modo impressão
         </button>
       </div>
+
+      {monthSlug ? <S140Export source={{ kind: "public", slug: monthSlug }} /> : null}
 
       <header className="flex flex-col gap-[var(--space-2)] border-b border-[var(--line)] pb-[var(--space-4)]">
         <h1 className="font-heading text-[var(--text-xl)] leading-tight">

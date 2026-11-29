@@ -38,11 +38,13 @@ CMD ["sh", "-c", "pnpm --filter @jw/database exec prisma migrate deploy && pnpm 
 FROM base AS runner
 ENV NODE_ENV=production
 # poppler-utils: pdftoppm rasteriza o S-89 em PNG (exportação como imagem)
-# libreoffice-writer-nogui + fonts-noto-core: converte o S-140 (.docx) em PDF
-# com as mesmas fontes do modelo (Noto Sans / Noto Serif)
+# libreoffice-writer-nogui: converte o S-140 (.docx) em PDF. Fontes: Carlito e
+# Caladea têm as mesmas medidas de Calibri e Cambria (usadas no modelo), para a
+# paginação bater com a do Word; Noto Sans/Serif cobrem o restante.
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends \
     poppler-utils libreoffice-writer-nogui fonts-noto-core \
+    fonts-crosextra-carlito fonts-crosextra-caladea \
   && rm -rf /var/lib/apt/lists/*
 ENV PORT=3001
 COPY --from=build /app /app

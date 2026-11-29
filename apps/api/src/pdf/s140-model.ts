@@ -49,6 +49,9 @@ function findName(slots: S140SlotInput[], role: string): string | null {
   return slots.find((s) => s.role === role)?.participantName?.trim() || null;
 }
 
+/** Tema da parte 1 quando não foi digitado. */
+export const TREASURES_DEFAULT_THEME = 'Tesouros da Palavra de Deus';
+
 /** Nome do marcador do modelo quando a vaga está em aberto. */
 const NAME_MARKER = '[Nome]';
 
@@ -98,11 +101,11 @@ export function buildS140Week(week: S140WeekInput): S140DocxWeek {
     openingPrayer: titularOf(parts, 'ORACAO_INICIAL'),
     closingPrayer: titularOf(parts, 'ORACAO_FINAL'),
     treasures: {
-      // Só usa o tema quando foi digitado (o rótulo do tipo não é tema).
+      // Usa o tema digitado; sem tema, o nome da seção.
       theme:
         treasuresTitle && treasuresTitle !== treasures?.partTypeLabel
           ? treasuresTitle
-          : null,
+          : TREASURES_DEFAULT_THEME,
       names: treasures ? formatAssignees(treasures.slots) : null,
     },
     gems: titularOf(parts, 'JOIAS'),

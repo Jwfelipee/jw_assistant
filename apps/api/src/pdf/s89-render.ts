@@ -105,8 +105,12 @@ export async function renderS89Pdf(data: S89Data): Promise<Buffer> {
   return Buffer.from(await doc.save());
 }
 
-/** Rasteriza a primeira página do PDF em PNG via poppler (pdftoppm), sem disco. */
-export function rasterizePdfToPng(pdf: Buffer, dpi = PNG_DPI): Promise<Buffer> {
+/** Rasteriza uma página do PDF (padrão: 1ª) em PNG via pdftoppm, sem disco. */
+export function rasterizePdfToPng(
+  pdf: Buffer,
+  dpi = PNG_DPI,
+  page = 1,
+): Promise<Buffer> {
   return new Promise((resolvePromise, reject) => {
     const child = spawn('pdftoppm', [
       '-png',
@@ -114,9 +118,9 @@ export function rasterizePdfToPng(pdf: Buffer, dpi = PNG_DPI): Promise<Buffer> {
       String(dpi),
       '-singlefile',
       '-f',
-      '1',
+      String(page),
       '-l',
-      '1',
+      String(page),
       '-',
     ]);
     const out: Buffer[] = [];

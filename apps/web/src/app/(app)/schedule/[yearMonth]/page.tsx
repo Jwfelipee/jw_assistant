@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { fetchMe } from "@/lib/auth";
-import { downloadS140, type S140Format } from "@/lib/s140-export";
+import { S140Export } from "@/components/s140-export";
 import {
   ensureMonth,
   formatDateBr,
   formatYearMonthLabel,
   type MonthView,
 } from "@/lib/schedule";
-import { btnOutline, btnPrimaryLg, pageMainCenterClass } from "@/lib/ui";
+import { pageMainCenterClass } from "@/lib/ui";
 
 const YEAR_MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -26,7 +26,6 @@ export default function ScheduleMonthPage() {
   const valid = YEAR_MONTH_RE.test(yearMonth);
   const [month, setMonth] = useState<MonthView | null>(null);
   const [ready, setReady] = useState(false);
-  const [exporting, setExporting] = useState<S140Format | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -62,19 +61,6 @@ export default function ScheduleMonthPage() {
     };
   }, [router, yearMonth]);
 
-  async function onExport(format: S140Format) {
-    if (!valid || exporting) return;
-    setExporting(format);
-    setError(null);
-    const result = await downloadS140(yearMonth, format);
-    if (!result.ok) {
-      setError(result.message);
-      if (result.status === 401) {
-        router.replace("/login");
-      }
-    }
-    setExporting(null);
-  }
 
   if (!ready) {
     return (
@@ -97,7 +83,7 @@ export default function ScheduleMonthPage() {
             {valid ? formatYearMonthLabel(yearMonth) : "Mês"}
           </p>
           <p className="mt-[var(--space-2)] max-w-[28rem] text-[var(--text-sm)] leading-relaxed text-[var(--muted)]">
-            Semanas da reunião e exportação do S-140 em PDF ou Word.
+            Semanas da reunião e exportação do S-140 em PDF, imagens ou Word.
           </p>
         </header>
 
@@ -137,24 +123,12 @@ export default function ScheduleMonthPage() {
           </p>
         ) : null}
 
-        <div className="btn-row">
-          <button
-            type="button"
-            disabled={!valid || exporting !== null}
-            onClick={() => void onExport("pdf")}
-            className={btnPrimaryLg}
-          >
-            {exporting === "pdf" ? "Gerando PDF…" : "Exportar S-140"}
-          </button>
-          <button
-            type="button"
-            disabled={!valid || exporting !== null}
-            onClick={() => void onExport("docx")}
-            className={btnOutline}
-          >
-            {exporting === "docx" ? "Gerando…" : "Baixar .docx (Word)"}
-          </button>
-        </div>
+        {valid ? (
+          <S140Export
+            source={{ kind: "admin", yearMonth }}
+            onUnauthorized={() => router.replace("/login")}
+          />
+        ) : null}
     </main>
   );
 }

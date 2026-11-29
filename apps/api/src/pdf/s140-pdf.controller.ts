@@ -1,33 +1,42 @@
-import { Controller, Get, Param, Res } from '@nestjs/common';
+import { Controller, Get, Param, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { S140PdfService, type S140Format } from './s140-pdf.service';
+import {
+  S140PdfService,
+  parseS140Format,
+  parseS140Page,
+  sendS140,
+} from './s140-pdf.service';
 
 @Controller()
 export class S140PdfController {
   constructor(private readonly s140PdfService: S140PdfService) {}
 
+  /** ?format=pdf|docx|png&page=N (png: uma imagem por página). */
+  @Get('schedule/months/:yearMonth/s140')
+  async export(
+    @Param('yearMonth') yearMonth: string,
+    @Query('format') format: string | undefined,
+    @Query('page') page: string | undefined,
+    @Res() res: Response,
+  ): Promise<void> {
+    sendS140(
+      res,
+      await this.s140PdfService.renderMonth(
+        yearMonth,
+        parseS140Format(format),
+        parseS140Page(page),
+      ),
+    );
+  }
+
   @Get('schedule/months/:yearMonth/s140.pdf')
-  pdf(@Param('yearMonth') yearMonth: string, @Res() res: Response) {
-    return this.send(yearMonth, 'pdf', res);
+  async pdf(@Param('yearMonth') yearMonth: string, @Res() res: Response) {
+    sendS140(res, await this.s140PdfService.renderMonth(yearMonth, 'pdf'));
   }
 
   /** Mesmo conteúdo, editável no Word. */
   @Get('schedule/months/:yearMonth/s140.docx')
-  docx(@Param('yearMonth') yearMonth: string, @Res() res: Response) {
-    return this.send(yearMonth, 'docx', res);
-  }
-
-  private async send(
-    yearMonth: string,
-    format: S140Format,
-    res: Response,
-  ): Promise<void> {
-    const { buffer, filename, contentType } =
-      await this.s140PdfService.renderMonth(yearMonth, format);
-    res.setHeader('Content-Type', contentType);
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    res.setHeader('Content-Length', buffer.length);
-    res.setHeader('Cache-Control', 'private, no-store');
-    res.send(buffer);
+  async docx(@Param('yearMonth') yearMonth: string, @Res() res: Response) {
+    sendS140(res, await this.s140PdfService.renderMonth(yearMonth, 'docx'));
   }
 }

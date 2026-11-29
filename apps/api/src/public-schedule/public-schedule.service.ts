@@ -51,6 +51,11 @@ const LINK_FLAG_BY_SCOPE: Record<
   'next-month': 'publicLinkNextMonthEnabled',
 };
 
+const MONTH_SCOPE_BY_SLUG: Record<string, PublicScheduleScope> = {
+  'este-mes': 'current-month',
+  'proximo-mes': 'next-month',
+};
+
 const ROLE_LABELS: Record<SharedAssignmentRole, string> = {
   [SharedAssignmentRole.TITULAR]: 'Titular',
   [SharedAssignmentRole.AJUDANTE]: 'Ajudante',
@@ -125,6 +130,21 @@ export class PublicScheduleService {
       yearMonth,
       month.weeks,
     );
+  }
+
+  /**
+   * Mês (AAAA-MM) de um link público mensal, se o link estiver ativo.
+   * Só "este-mes" e "proximo-mes" exportam o S-140.
+   */
+  async monthForSlug(slug: string, now: Date = new Date()): Promise<string> {
+    const scope = MONTH_SCOPE_BY_SLUG[slug];
+    if (!scope) {
+      throw new NotFoundException('Link não encontrado.');
+    }
+    await this.assertLinkEnabled(scope);
+    const current = currentYearMonth(now);
+    const ym = scope === 'current-month' ? current : addMonths(current, 1);
+    return formatYearMonth(ym.year, ym.month);
   }
 
   /**

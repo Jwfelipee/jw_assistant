@@ -100,3 +100,21 @@ export async function shareFile({ blob, filename }: S89File): Promise<void> {
   const file = new File([blob], filename, { type: blob.type });
   await navigator.share({ files: [file], title: "Designação S-89" });
 }
+
+/** Copia um PNG já baixado para a área de transferência. */
+export async function copyImageBlob(blob: Blob): Promise<void> {
+  await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+}
+
+/** Compartilha vários arquivos de uma vez (ex.: as páginas do S-140). */
+export async function shareFiles(
+  files: S89File[],
+  title: string,
+): Promise<void> {
+  await navigator.share({
+    files: files.map(({ blob, filename }) =>
+      new File([blob], filename, { type: blob.type }),
+    ),
+    title,
+  });
+}
