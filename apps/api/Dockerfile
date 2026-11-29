@@ -37,6 +37,10 @@ CMD ["sh", "-c", "pnpm --filter @jw/database exec prisma migrate deploy && pnpm 
 
 FROM base AS runner
 ENV NODE_ENV=production
+# poppler-utils: pdftoppm rasteriza o S-89 em PNG (exportação como imagem)
+RUN apt-get update -y \
+  && apt-get install -y --no-install-recommends poppler-utils \
+  && rm -rf /var/lib/apt/lists/*
 ENV PORT=3001
 COPY --from=build /app /app
 WORKDIR /app/apps/api
