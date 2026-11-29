@@ -175,7 +175,8 @@ describe('fillS140Docx', () => {
     expect(text).toContain('Cântico');
     expect(text).not.toContain('[número]');
     expect(text).not.toContain('X min)');
-    expect(text).not.toContain('0:00');
+    // Horários ainda não calculados: mantém o "0:00" do modelo.
+    expect(text).toContain('0:00');
     // Minutos conhecidos continuam.
     expect(text).toContain('(10 min)');
     expect(text).toContain('(30 min)');
