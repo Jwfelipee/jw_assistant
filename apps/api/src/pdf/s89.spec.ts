@@ -80,7 +80,7 @@ describe('buildS89Data', () => {
   });
 
   it('numera a leitura da Bíblia como parte 3', () => {
-    expect(buildS89Data(week, 'leitura', S89Room.B)?.partNumber).toBe(
+    expect(buildS89Data(week, 'leitura')?.partNumber).toBe(
       '3. Leitura da Bíblia',
     );
   });

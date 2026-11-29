@@ -1,7 +1,10 @@
 import { AssignmentRole, PartTopic } from '@jw/shared';
 import { formatMeetingDateShort } from './s140-model';
 
-/** Sala onde a parte do estudante será apresentada (caixas do S-89). */
+/**
+ * Sala onde a parte do estudante será apresentada (caixas do S-89).
+ * A exportação usa sempre o Salão principal.
+ */
 export enum S89Room {
   MAIN = 'principal',
   B = 'b',
@@ -77,7 +80,7 @@ function slotName(part: S89PartInput, role: string): string {
 export function buildS89Data(
   week: S89WeekInput,
   partId: string,
-  room: S89Room,
+  room: S89Room = S89Room.MAIN,
 ): S89Data | null {
   const part = week.parts.find((p) => p.id === partId);
   if (!part || !isS89EligiblePart(part)) {

@@ -1,19 +1,19 @@
 /** Exportação do S-89 (designação individual) gerado na hora pela API. */
 
 export type S89Format = "pdf" | "png";
-export type S89Room = "principal" | "b" | "c";
 
-export const S89_ROOM_LABELS: Record<S89Room, string> = {
-  principal: "Salão principal",
-  b: "Sala B",
-  c: "Sala C",
-};
+/**
+ * "admin" usa a rota autenticada; "public" a rota das programações públicas
+ * (só libera partes de períodos com link público ativo). O local é sempre o
+ * Salão principal.
+ */
+export type S89Source = "admin" | "public";
 
 export type S89File = { blob: Blob; filename: string };
 
-export function s89Path(partId: string, format: S89Format, room: S89Room) {
-  const qs = new URLSearchParams({ format, room });
-  return `/api/parts/${encodeURIComponent(partId)}/s89?${qs}`;
+export function s89Path(partId: string, format: S89Format, source: S89Source) {
+  const base = source === "public" ? "/api/public/schedule/parts" : "/api/parts";
+  return `${base}/${encodeURIComponent(partId)}/s89?format=${format}`;
 }
 
 function filenameFromResponse(res: Response, fallback: string): string {
@@ -24,6 +24,7 @@ function filenameFromResponse(res: Response, fallback: string): string {
 
 async function errorMessage(res: Response): Promise<string> {
   if (res.status === 401) return "Sessão necessária para exportar o S-89.";
+  if (res.status === 404) return "Esta designação não está mais disponível.";
   try {
     const body = (await res.json()) as { message?: string | string[] };
     const msg = Array.isArray(body.message) ? body.message[0] : body.message;
@@ -37,10 +38,10 @@ async function errorMessage(res: Response): Promise<string> {
 export async function fetchS89(
   partId: string,
   format: S89Format,
-  room: S89Room,
+  source: S89Source,
 ): Promise<S89File> {
-  const res = await fetch(s89Path(partId, format, room), {
-    credentials: "include",
+  const res = await fetch(s89Path(partId, format, source), {
+    credentials: source === "public" ? "omit" : "include",
     cache: "no-store",
   });
   if (!res.ok) throw new Error(await errorMessage(res));
@@ -76,9 +77,9 @@ export function canCopyImage(): boolean {
  */
 export async function copyS89Image(
   partId: string,
-  room: S89Room,
+  source: S89Source,
 ): Promise<void> {
-  const blobPromise = fetchS89(partId, "png", room).then((f) => f.blob);
+  const blobPromise = fetchS89(partId, "png", source).then((f) => f.blob);
   await navigator.clipboard.write([
     new ClipboardItem({ "image/png": blobPromise }),
   ]);

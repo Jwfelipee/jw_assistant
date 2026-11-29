@@ -10,6 +10,6 @@ import { S89Service } from './s89.service';
   imports: [ScheduleModule, SettingsModule],
   controllers: [S140PdfController, S89Controller],
   providers: [S140PdfService, S89Service],
-  exports: [S140PdfService],
+  exports: [S140PdfService, S89Service],
 })
 export class PdfModule {}

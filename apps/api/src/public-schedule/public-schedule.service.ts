@@ -127,6 +127,51 @@ export class PublicScheduleService {
     );
   }
 
+  /**
+   * Garante que a parte pertence a uma semana visível em algum link público
+   * ativo (esta/próxima semana, este/próximo mês). Caso contrário, 404.
+   */
+  async assertPartIsPublic(partId: string, now: Date = new Date()) {
+    const [part, settings] = await Promise.all([
+      prisma.weekPart.findUnique({
+        where: { id: partId },
+        select: {
+          week: {
+            select: {
+              meetingDate: true,
+              month: { select: { year: true, month: true } },
+            },
+          },
+        },
+      }),
+      this.settingsService.get(),
+    ]);
+    if (!part) {
+      throw new NotFoundException('Parte não encontrada.');
+    }
+
+    const meeting = toUtcDateOnly(part.week.meetingDate).getTime();
+    const inBounds = (bounds: { start: Date; end: Date }) =>
+      meeting >= toUtcDateOnly(bounds.start).getTime() &&
+      meeting <= toUtcDateOnly(bounds.end).getTime();
+    const weekBounds = isoWeekBoundsForDate(now);
+    const current = currentYearMonth(now);
+    const next = addMonths(current, 1);
+    const sameMonth = (ym: { year: number; month: number }) =>
+      part.week.month.year === ym.year && part.week.month.month === ym.month;
+
+    const visible =
+      (settings.publicLinkCurrentWeekEnabled && inBounds(weekBounds)) ||
+      (settings.publicLinkNextWeekEnabled &&
+        inBounds(addIsoWeeks(weekBounds, 1))) ||
+      (settings.publicLinkCurrentMonthEnabled && sameMonth(current)) ||
+      (settings.publicLinkNextMonthEnabled && sameMonth(next));
+
+    if (!visible) {
+      throw new NotFoundException('Parte não encontrada.');
+    }
+  }
+
   private async assertLinkEnabled(scope: PublicScheduleScope) {
     const settings = await this.settingsService.get();
     const flag = LINK_FLAG_BY_SCOPE[scope];
@@ -184,6 +229,8 @@ export class PublicScheduleService {
       weekStartDate: string;
       meetingDate: string;
       parts: Array<{
+        id: string;
+        countsAsMinistryPractice: boolean;
         partTypeLabel: string;
         title: string;
         topic: PartTopic;
@@ -223,25 +270,40 @@ export class PublicScheduleService {
   }
 
   private toPublicPartView(
-    part: WeekWithParts['parts'][number] | {
-      partTypeLabel: string;
-      title: string;
-      topic: PartTopic;
-      slots: Array<{
-        role: AssignmentRole;
-        participantName: string | null;
-        participant?: { name: string } | null;
-      }>;
-    },
+    part:
+      | WeekWithParts['parts'][number]
+      | {
+          id: string;
+          countsAsMinistryPractice: boolean;
+          partTypeLabel: string;
+          title: string;
+          topic: PartTopic;
+          slots: Array<{
+            role: AssignmentRole;
+            participantName: string | null;
+            participantId?: string | null;
+            participant?: { name: string } | null;
+          }>;
+        },
   ): PublicPartView {
     const partTypeLabel =
       'partType' in part ? part.partType.label : part.partTypeLabel;
+    const countsAsMinistryPractice =
+      'partType' in part
+        ? part.partType.countsAsMinistryPractice
+        : part.countsAsMinistryPractice;
+    const titularAssigned = part.slots.some(
+      (slot) =>
+        slot.role === AssignmentRole.TITULAR && Boolean(slot.participantId),
+    );
 
     const slots = part.slots.map((slot) => this.toPublicSlotView(slot));
 
     const topic = part.topic as SharedPartTopic;
 
     return {
+      id: part.id,
+      s89Available: Boolean(countsAsMinistryPractice) && titularAssigned,
       partTypeLabel,
       title: part.title,
       topic,
