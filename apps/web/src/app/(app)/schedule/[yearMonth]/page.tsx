@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { fetchMe } from "@/lib/auth";
-import { downloadS140Pdf } from "@/lib/s140-export";
+import { downloadS140, type S140Format } from "@/lib/s140-export";
 import {
   ensureMonth,
   formatDateBr,
   formatYearMonthLabel,
   type MonthView,
 } from "@/lib/schedule";
-import { btnPrimaryLg, pageMainCenterClass } from "@/lib/ui";
+import { btnOutline, btnPrimaryLg, pageMainCenterClass } from "@/lib/ui";
 
 const YEAR_MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -26,7 +26,7 @@ export default function ScheduleMonthPage() {
   const valid = YEAR_MONTH_RE.test(yearMonth);
   const [month, setMonth] = useState<MonthView | null>(null);
   const [ready, setReady] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<S140Format | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -62,18 +62,18 @@ export default function ScheduleMonthPage() {
     };
   }, [router, yearMonth]);
 
-  async function onExport() {
+  async function onExport(format: S140Format) {
     if (!valid || exporting) return;
-    setExporting(true);
+    setExporting(format);
     setError(null);
-    const result = await downloadS140Pdf(yearMonth);
+    const result = await downloadS140(yearMonth, format);
     if (!result.ok) {
       setError(result.message);
       if (result.status === 401) {
         router.replace("/login");
       }
     }
-    setExporting(false);
+    setExporting(null);
   }
 
   if (!ready) {
@@ -97,7 +97,7 @@ export default function ScheduleMonthPage() {
             {valid ? formatYearMonthLabel(yearMonth) : "Mês"}
           </p>
           <p className="mt-[var(--space-2)] max-w-[28rem] text-[var(--text-sm)] leading-relaxed text-[var(--muted)]">
-            Semanas da reunião e exportação do S-140 em PDF.
+            Semanas da reunião e exportação do S-140 em PDF ou Word.
           </p>
         </header>
 
@@ -140,11 +140,19 @@ export default function ScheduleMonthPage() {
         <div className="btn-row">
           <button
             type="button"
-            disabled={!valid || exporting}
-            onClick={() => void onExport()}
+            disabled={!valid || exporting !== null}
+            onClick={() => void onExport("pdf")}
             className={btnPrimaryLg}
           >
-            {exporting ? "Gerando PDF…" : "Exportar S-140"}
+            {exporting === "pdf" ? "Gerando PDF…" : "Exportar S-140"}
+          </button>
+          <button
+            type="button"
+            disabled={!valid || exporting !== null}
+            onClick={() => void onExport("docx")}
+            className={btnOutline}
+          >
+            {exporting === "docx" ? "Gerando…" : "Baixar .docx (Word)"}
           </button>
         </div>
     </main>

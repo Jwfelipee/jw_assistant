@@ -1,44 +1,74 @@
 import { Injectable } from '@nestjs/common';
-import { pdf } from '@react-pdf/renderer';
-import React from 'react';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { formatYearMonth } from '@jw/shared';
 import { ScheduleService } from '../schedule/schedule.service';
 import { SettingsService } from '../settings/settings.service';
-import { S140Document } from './s140-document';
-import { buildS140DocumentData, s140Filename } from './s140-model';
+import { docxToPdf } from './docx-to-pdf';
+import { fillS140Docx } from './s140-docx';
+import { buildS140DocxData, s140Filename } from './s140-model';
+import { TtlCache } from './s89-cache';
+
+export type S140Format = 'pdf' | 'docx';
 
 export type S140PdfResult = {
   buffer: Buffer;
   filename: string;
-  contentType: 'application/pdf';
+  contentType:
+    | 'application/pdf'
+    | 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 };
 
-async function readableToBuffer(
-  stream: NodeJS.ReadableStream,
-): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of stream) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+const TEMPLATE_FILE = 'S-140_T.docx';
+const CACHE_TTL_MS = 10 * 60 * 1000;
+const CACHE_MAX_ENTRIES = 24;
+
+let templateCache: Buffer | null = null;
+
+function loadTemplate(): Buffer {
+  if (templateCache) return templateCache;
+  const candidates = [
+    resolve(process.cwd(), 'assets', TEMPLATE_FILE),
+    resolve(__dirname, '..', '..', 'assets', TEMPLATE_FILE),
+    resolve(__dirname, '..', '..', '..', 'assets', TEMPLATE_FILE),
+  ];
+  const found = candidates.find((p) => existsSync(p));
+  if (!found) {
+    throw new Error(
+      `Modelo ${TEMPLATE_FILE} não encontrado em apps/api/assets`,
+    );
   }
-  return Buffer.concat(chunks);
+  templateCache = readFileSync(found);
+  return templateCache;
 }
 
 @Injectable()
 export class S140PdfService {
+  /** Chave inclui o hash dos dados: mudar a programação invalida sozinho. */
+  private readonly cache = new TtlCache<Buffer>(
+    CACHE_TTL_MS,
+    CACHE_MAX_ENTRIES,
+  );
+
   constructor(
     private readonly scheduleService: ScheduleService,
     private readonly settingsService: SettingsService,
   ) {}
 
-  async renderMonth(yearMonth: string): Promise<S140PdfResult> {
+  async renderMonth(
+    yearMonth: string,
+    format: S140Format = 'pdf',
+  ): Promise<S140PdfResult> {
     const [month, settings] = await Promise.all([
       this.scheduleService.getMonth(yearMonth),
       this.settingsService.get(),
     ]);
+    const ym = formatYearMonth(month.year, month.month);
 
-    const data = buildS140DocumentData(
+    const data = buildS140DocxData(
       {
-        yearMonth: formatYearMonth(month.year, month.month),
+        yearMonth: ym,
         weeks: month.weeks.map((week) => ({
           meetingDate: week.meetingDate,
           weekStartDate: week.weekStartDate,
@@ -58,14 +88,32 @@ export class S140PdfService {
       settings.congregationName,
     );
 
-    const element = React.createElement(S140Document, { data });
-    // react-pdf expects its Document root; our wrapper renders Document inside.
-    const stream = await pdf(element as Parameters<typeof pdf>[0]).toBuffer();
-    const buffer = await readableToBuffer(stream);
+    const hash = createHash('sha1').update(JSON.stringify(data)).digest('hex');
+    const docxKey = `${ym}:docx:${hash}`;
+    let docx = this.cache.get(docxKey);
+    if (!docx) {
+      docx = await fillS140Docx(loadTemplate(), data);
+      this.cache.set(docxKey, docx);
+    }
 
+    if (format === 'docx') {
+      return {
+        buffer: docx,
+        filename: s140Filename(ym, 'docx'),
+        contentType:
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      };
+    }
+
+    const pdfKey = `${ym}:pdf:${hash}`;
+    let pdf = this.cache.get(pdfKey);
+    if (!pdf) {
+      pdf = await docxToPdf(docx);
+      this.cache.set(pdfKey, pdf);
+    }
     return {
-      buffer,
-      filename: s140Filename(data.yearMonth),
+      buffer: pdf,
+      filename: s140Filename(ym, 'pdf'),
       contentType: 'application/pdf',
     };
   }

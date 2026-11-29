@@ -1,73 +1,41 @@
 import { AssignmentRole, PartTopic, parseDateOnly } from '@jw/shared';
 import { isStudyPartType } from '../schedule/assign-rules';
-import type {
-  S140DocumentData,
-  S140MonthInput,
-  S140PartInput,
-  S140PartLine,
-  S140SlotInput,
-  S140WeekView,
-} from './s140.types';
+import type { S140DocxData, S140DocxPart, S140DocxWeek } from './s140-docx';
 
-export const EMPTY_SLOT_PLACEHOLDER = '____________';
-
-export const DURATION_BY_CODE: Record<string, string> = {
-  TESOUROS: '10 min',
-  JOIAS: '10 min',
-  LEITURA_BIBLIA: '4 min',
-  ESTUDO_BIBLICO: '30 min',
+/** Formatos mínimos da programação consumidos pelo S-140. */
+export type S140SlotInput = {
+  role: string;
+  participantName: string | null;
 };
 
-const FIXED_PART_LABELS: Record<string, string> = {
-  JOIAS: 'Joias espirituais',
-  LEITURA_BIBLIA: 'Leitura da Bíblia',
-  ESTUDO_BIBLICO: 'Estudo bíblico de congregação',
+export type S140PartInput = {
+  partTypeCode: string;
+  partTypeLabel: string;
+  title: string;
+  sortOrder: number;
+  /** Valor de PartTopic (enum do Prisma ou do shared). */
+  topic: string;
+  slots: S140SlotInput[];
 };
 
-const OPENING_SONG = 'Cântico [número]';
-const CLOSING_SONG = 'Cântico [número]';
-const NVC_SONG = 'Cântico [número]';
+export type S140WeekInput = {
+  meetingDate: string;
+  weekStartDate: string;
+  parts: S140PartInput[];
+};
 
-export function formatSlotName(name: string | null | undefined): string {
-  const trimmed = name?.trim();
-  return trimmed ? trimmed : EMPTY_SLOT_PLACEHOLDER;
-}
+export type S140MonthInput = {
+  yearMonth: string;
+  weeks: S140WeekInput[];
+};
 
-export function formatPairNames(
-  primary: string | null | undefined,
-  secondary: string | null | undefined,
-): string {
-  return `${formatSlotName(primary)}/${formatSlotName(secondary)}`;
-}
-
-export function formatAssignees(
-  slots: S140SlotInput[],
-  options?: { study?: boolean },
-): string {
-  if (options?.study) {
-    return formatPairNames(
-      findName(slots, AssignmentRole.DIRIGENTE),
-      findName(slots, AssignmentRole.LEITOR),
-    );
-  }
-
-  const hasAjudante = slots.some((s) => s.role === AssignmentRole.AJUDANTE);
-  if (hasAjudante) {
-    return formatPairNames(
-      findName(slots, AssignmentRole.TITULAR),
-      findName(slots, AssignmentRole.AJUDANTE),
-    );
-  }
-
-  return formatSlotName(findName(slots, AssignmentRole.TITULAR));
-}
-
-function findName(
-  slots: S140SlotInput[],
-  role: AssignmentRole,
-): string | null {
-  return slots.find((s) => s.role === role)?.participantName ?? null;
-}
+// Inputs chegam como string; comparamos com os valores dos enums.
+const TITULAR: string = AssignmentRole.TITULAR;
+const AJUDANTE: string = AssignmentRole.AJUDANTE;
+const DIRIGENTE: string = AssignmentRole.DIRIGENTE;
+const LEITOR: string = AssignmentRole.LEITOR;
+const MINISTRY: string = PartTopic.MINISTRY;
+const CHRISTIAN_LIFE: string = PartTopic.CHRISTIAN_LIFE;
 
 export function formatMeetingDateShort(isoDate: string): string {
   const date = parseDateOnly(isoDate);
@@ -77,138 +45,93 @@ export function formatMeetingDateShort(isoDate: string): string {
   return `${day}/${month}/${year}`;
 }
 
-function partDuration(part: S140PartInput): string | null {
-  if (DURATION_BY_CODE[part.partTypeCode]) {
-    return DURATION_BY_CODE[part.partTypeCode];
-  }
-  if (part.topic === PartTopic.MINISTRY) {
-    return 'X min';
-  }
-  if (
-    part.topic === PartTopic.CHRISTIAN_LIFE &&
-    !isStudyPartType(part.partTypeCode)
-  ) {
-    return 'XX min';
-  }
-  return null;
+function findName(slots: S140SlotInput[], role: string): string | null {
+  return slots.find((s) => s.role === role)?.participantName?.trim() || null;
 }
 
-function partThemeText(part: S140PartInput): string {
-  const fixed = FIXED_PART_LABELS[part.partTypeCode];
-  if (fixed) {
-    return fixed;
-  }
+/** Nome do marcador do modelo quando a vaga está em aberto. */
+const NAME_MARKER = '[Nome]';
+
+/** Titular, ou "Titular/Ajudante" quando a parte tem ajudante. */
+export function formatAssignees(slots: S140SlotInput[]): string | null {
+  const titular = findName(slots, TITULAR);
+  if (!slots.some((s) => s.role === AJUDANTE)) return titular;
+  const ajudante = findName(slots, AJUDANTE);
+  if (!titular && !ajudante) return null;
+  return `${titular ?? NAME_MARKER}/${ajudante ?? NAME_MARKER}`;
+}
+
+function formatStudyPair(slots: S140SlotInput[]): string | null {
+  const dirigente = findName(slots, DIRIGENTE);
+  const leitor = findName(slots, LEITOR);
+  if (!dirigente && !leitor) return null;
+  return `${dirigente ?? NAME_MARKER}/${leitor ?? NAME_MARKER}`;
+}
+
+function byCode(parts: S140PartInput[], code: string) {
+  return parts.find((p) => p.partTypeCode === code);
+}
+
+function titularOf(parts: S140PartInput[], code: string): string | null {
+  const part = byCode(parts, code);
+  return part ? formatAssignees(part.slots) : null;
+}
+
+/** Tema digitado na parte; sem tema, usa o nome do tipo de parte. */
+function partTheme(part: S140PartInput): string {
   return part.title?.trim() || part.partTypeLabel;
 }
 
-function formatPartTitle(
-  number: number | null,
-  theme: string,
-  duration: string | null,
-): string {
-  const prefix = number !== null ? `${number}. ` : '';
-  const durationSuffix = duration ? ` (${duration})` : '';
-  return `${prefix}${theme}${durationSuffix}`;
+function toPart(part: S140PartInput): S140DocxPart {
+  return { theme: partTheme(part), names: formatAssignees(part.slots) };
 }
 
-function toPartLine(
-  part: S140PartInput,
-  options: { number: number | null; study?: boolean },
-): S140PartLine {
-  const study = options.study ?? false;
-  const duration = partDuration(part);
-  const theme = partThemeText(part);
+export function buildS140Week(week: S140WeekInput): S140DocxWeek {
+  const parts = [...week.parts].sort((a, b) => a.sortOrder - b.sortOrder);
+  const treasures = byCode(parts, 'TESOUROS');
+  const treasuresTitle = treasures?.title?.trim();
+  const study = parts.find((p) => isStudyPartType(p.partTypeCode));
 
   return {
-    number: options.number,
-    title: formatPartTitle(options.number, theme, duration),
-    duration,
-    assignee: formatAssignees(part.slots, { study }),
-    studyPair: study,
-    showDirectorLabel: study,
+    date: formatMeetingDateShort(week.meetingDate),
+    president: titularOf(parts, 'PRESIDENTE'),
+    openingPrayer: titularOf(parts, 'ORACAO_INICIAL'),
+    closingPrayer: titularOf(parts, 'ORACAO_FINAL'),
+    treasures: {
+      // Só usa o tema quando foi digitado (o rótulo do tipo não é tema).
+      theme:
+        treasuresTitle && treasuresTitle !== treasures?.partTypeLabel
+          ? treasuresTitle
+          : null,
+      names: treasures ? formatAssignees(treasures.slots) : null,
+    },
+    gems: titularOf(parts, 'JOIAS'),
+    bibleReading: titularOf(parts, 'LEITURA_BIBLIA'),
+    ministry: parts.filter((p) => p.topic === MINISTRY).map(toPart),
+    christianLife: parts
+      .filter(
+        (p) => p.topic === CHRISTIAN_LIFE && !isStudyPartType(p.partTypeCode),
+      )
+      .map(toPart),
+    study: study ? formatStudyPair(study.slots) : null,
   };
 }
 
-function assignSequentialNumbers(
-  parts: S140PartInput[],
-  startNumber: number,
-  study = false,
-): { lines: S140PartLine[]; nextNumber: number } {
-  let num = startNumber;
-  const lines = parts.map((part) => {
-    const line = toPartLine(part, { number: num, study });
-    num += 1;
-    return line;
-  });
-  return { lines, nextNumber: num };
-}
-
-function pickTitularName(parts: S140PartInput[], code: string): string {
-  const part = parts.find((p) => p.partTypeCode === code);
-  if (!part) {
-    return EMPTY_SLOT_PLACEHOLDER;
-  }
-  return formatAssignees(part.slots);
-}
-
-export function buildS140DocumentData(
+export function buildS140DocxData(
   month: S140MonthInput,
   congregationName: string,
-): S140DocumentData {
-  const weeks: S140WeekView[] = [...month.weeks]
-    .sort((a, b) => {
-      const byMeeting = a.meetingDate.localeCompare(b.meetingDate);
-      if (byMeeting !== 0) return byMeeting;
-      return a.weekStartDate.localeCompare(b.weekStartDate);
-    })
-    .map((week) => {
-      const parts = [...week.parts].sort((a, b) => a.sortOrder - b.sortOrder);
-      const studyPart = parts.find((p) => isStudyPartType(p.partTypeCode));
-      const treasureParts = parts.filter((p) => p.topic === PartTopic.TREASURES);
-      const ministryParts = parts.filter((p) => p.topic === PartTopic.MINISTRY);
-      const christianLifeParts = parts.filter(
-        (p) =>
-          p.topic === PartTopic.CHRISTIAN_LIFE &&
-          !isStudyPartType(p.partTypeCode),
-      );
-
-      const { lines: treasures, nextNumber: afterTreasures } =
-        assignSequentialNumbers(treasureParts, 1);
-      const { lines: ministry, nextNumber: afterMinistry } =
-        assignSequentialNumbers(ministryParts, afterTreasures);
-      const { lines: christianLife } = assignSequentialNumbers(
-        christianLifeParts,
-        afterMinistry,
-      );
-
-      const study = studyPart
-        ? toPartLine(studyPart, { number: 10, study: true })
-        : null;
-
-      return {
-        meetingDateShort: formatMeetingDateShort(week.meetingDate),
-        president: pickTitularName(parts, 'PRESIDENTE'),
-        openingPrayer: pickTitularName(parts, 'ORACAO_INICIAL'),
-        closingPrayer: pickTitularName(parts, 'ORACAO_FINAL'),
-        openingSong: OPENING_SONG,
-        closingSong: CLOSING_SONG,
-        openingComments: EMPTY_SLOT_PLACEHOLDER,
-        closingComments: EMPTY_SLOT_PLACEHOLDER,
-        treasures,
-        ministry,
-        christianLife,
-        study,
-        nvcSong: NVC_SONG,
-      };
-    });
-
+): S140DocxData {
+  const weeks = [...month.weeks].sort(
+    (a, b) =>
+      a.meetingDate.localeCompare(b.meetingDate) ||
+      a.weekStartDate.localeCompare(b.weekStartDate),
+  );
   return {
     congregationName: congregationName.trim() || 'Congregação',
-    yearMonth: month.yearMonth,
-    weeks,
+    weeks: weeks.map(buildS140Week),
   };
 }
 
-export function s140Filename(yearMonth: string): string {
-  return `S-140-${yearMonth}.pdf`;
+export function s140Filename(yearMonth: string, ext: 'pdf' | 'docx'): string {
+  return `S-140-${yearMonth}.${ext}`;
 }

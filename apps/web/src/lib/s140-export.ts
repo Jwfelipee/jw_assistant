@@ -1,21 +1,27 @@
-/** Download helpers for S-140 PDF export (month view). */
+/** Download do S-140 do mês (PDF ou .docx editável). */
 
-export function s140PdfPath(yearMonth: string): string {
-  return `/api/schedule/months/${encodeURIComponent(yearMonth)}/s140.pdf`;
+export type S140Format = "pdf" | "docx";
+
+export function s140Path(yearMonth: string, format: S140Format = "pdf"): string {
+  return `/api/schedule/months/${encodeURIComponent(yearMonth)}/s140.${format}`;
 }
 
-export function s140SuggestedFilename(yearMonth: string): string {
-  return `S-140-${yearMonth}.pdf`;
+export function s140SuggestedFilename(
+  yearMonth: string,
+  format: S140Format = "pdf",
+): string {
+  return `S-140-${yearMonth}.${format}`;
 }
 
 /**
- * Fetches the month PDF with session cookies and triggers a browser download.
- * Works on mobile and desktop browsers (blob + object URL).
+ * Busca o arquivo com os cookies da sessão e dispara o download.
+ * Funciona em navegadores de celular e desktop (blob + object URL).
  */
-export async function downloadS140Pdf(
+export async function downloadS140(
   yearMonth: string,
+  format: S140Format = "pdf",
 ): Promise<{ ok: true } | { ok: false; message: string; status?: number }> {
-  const res = await fetch(s140PdfPath(yearMonth), {
+  const res = await fetch(s140Path(yearMonth, format), {
     method: "GET",
     credentials: "include",
     cache: "no-store",
@@ -38,7 +44,7 @@ export async function downloadS140Pdf(
     }
     return {
       ok: false,
-      message: "Não foi possível gerar o PDF. Tente de novo.",
+      message: "Não foi possível gerar o S-140. Tente de novo.",
       status: res.status,
     };
   }
@@ -47,12 +53,12 @@ export async function downloadS140Pdf(
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = s140SuggestedFilename(yearMonth);
+  anchor.download = s140SuggestedFilename(yearMonth, format);
   anchor.rel = "noopener";
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 
   return { ok: true };
 }
