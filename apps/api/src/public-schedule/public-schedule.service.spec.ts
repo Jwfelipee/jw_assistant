@@ -317,7 +317,7 @@ describe('PublicScheduleService', () => {
 
     it('aceita parte da semana atual', async () => {
       mockedPrisma.weekPart.findUnique.mockResolvedValue(
-        partRow('2026-09-17', 2026, 9) as never,
+        partRow('2026-09-17', 2026, 9),
       );
       await expect(service.assertPartIsPublic('p1', now)).resolves.toBe(
         undefined,
@@ -326,7 +326,7 @@ describe('PublicScheduleService', () => {
 
     it('aceita parte do próximo mês quando o link está ativo', async () => {
       mockedPrisma.weekPart.findUnique.mockResolvedValue(
-        partRow('2026-10-22', 2026, 10) as never,
+        partRow('2026-10-22', 2026, 10),
       );
       await expect(
         service.assertPartIsPublic('p1', now),
@@ -335,7 +335,7 @@ describe('PublicScheduleService', () => {
 
     it('recusa parte fora dos períodos públicos', async () => {
       mockedPrisma.weekPart.findUnique.mockResolvedValue(
-        partRow('2026-12-03', 2026, 12) as never,
+        partRow('2026-12-03', 2026, 12),
       );
       await expect(service.assertPartIsPublic('p1', now)).rejects.toThrow(
         NotFoundException,
@@ -349,7 +349,7 @@ describe('PublicScheduleService', () => {
         publicLinkCurrentMonthEnabled: false,
       });
       mockedPrisma.weekPart.findUnique.mockResolvedValue(
-        partRow('2026-09-17', 2026, 9) as never,
+        partRow('2026-09-17', 2026, 9),
       );
       await expect(service.assertPartIsPublic('p1', now)).rejects.toThrow(
         NotFoundException,
@@ -357,8 +357,40 @@ describe('PublicScheduleService', () => {
     });
 
     it('recusa parte inexistente', async () => {
-      mockedPrisma.weekPart.findUnique.mockResolvedValue(null as never);
+      mockedPrisma.weekPart.findUnique.mockResolvedValue(null);
       await expect(service.assertPartIsPublic('nope', now)).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+  });
+
+  describe('monthForSlug', () => {
+    const now = new Date(2026, 10, 28); // 28/11/2026
+
+    it('devolve o mês atual e o próximo', async () => {
+      await expect(service.monthForSlug('este-mes', now)).resolves.toBe(
+        '2026-11',
+      );
+      await expect(service.monthForSlug('proximo-mes', now)).resolves.toBe(
+        '2026-12',
+      );
+    });
+
+    it('recusa links semanais e desconhecidos', async () => {
+      await expect(service.monthForSlug('esta-semana', now)).rejects.toThrow(
+        NotFoundException,
+      );
+      await expect(service.monthForSlug('x', now)).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+
+    it('recusa quando o link mensal está desativado', async () => {
+      settingsService.get.mockResolvedValue({
+        ...enabledSettings,
+        publicLinkNextMonthEnabled: false,
+      });
+      await expect(service.monthForSlug('proximo-mes', now)).rejects.toThrow(
         NotFoundException,
       );
     });

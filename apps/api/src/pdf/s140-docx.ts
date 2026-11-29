@@ -5,8 +5,10 @@ import JSZip from 'jszip';
  * Porte da lógica do skill `preencher-s140` (fill_s140.py), com as regras de
  * formatação aprovadas: sem Sala B, sem rótulos "Estudante:", nomes em dupla
  * como "Nome / Nome", partes inexistentes removidas e coluna de horário mais
- * larga. Dados que o app ainda não tem (leitura semanal, cânticos, minutos do
- * ministério e da vida cristã, horários) ficam com o marcador do modelo.
+ * larga. Dados que o app ainda não tem ficam só com o rótulo: "Cântico" sem
+ * número, partes sem "(X min)" e horários em branco. Cada página (2 semanas)
+ * começa com quebra de página, para o cabeçalho não escorregar para a
+ * página anterior.
  */
 
 export type S140DocxPart = {
@@ -48,6 +50,7 @@ const SPACER_TEMPLATE_ROW = 26;
 const O_DATA = 0;
 const O_CONSELHEIRO = 1;
 const O_CANT1 = 3;
+const O_COMENT = 4;
 const O_TES_HDR = 6;
 const O_P1 = 7;
 const O_JOIAS = 8;
@@ -55,10 +58,30 @@ const O_LEITURA = 9;
 const O_MIN_HDR = 11;
 const O_MIN = 12; // 4 linhas de ministério: 12..15
 const MIN_ROWS = 4;
+const O_CANT2 = 18;
 const O_VC = 19; // 2 linhas de vida cristã: 19..20
 const VC_ROWS = 2;
 const O_ESTUDO = 21;
+const O_FINAIS = 22;
 const O_CANT3 = 23;
+/** Linhas com horário (coluna 0), em branco enquanto o app não calcula. */
+const TIMED_OFFSETS = [
+  O_CANT1,
+  O_COMENT,
+  O_P1,
+  O_JOIAS,
+  O_LEITURA,
+  O_CANT2,
+  O_ESTUDO,
+  O_FINAIS,
+  O_CANT3,
+];
+const SONG_LABEL = 'Cântico';
+/** Parágrafo mínimo com quebra de página, entre as tabelas de cada página. */
+const PAGE_BREAK =
+  '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>' +
+  '<w:rPr><w:sz w:val="2"/></w:rPr></w:pPr>' +
+  '<w:r><w:rPr><w:sz w:val="2"/></w:rPr><w:br w:type="page"/></w:r></w:p>';
 /** twips somados à coluna de horário (senão "19:30" quebra linha) */
 const TIME_COL_EXTRA = 200;
 
@@ -152,7 +175,8 @@ function mergeCells(row: string, a: number, b: number): string {
 
 /** Alarga a coluna 0 (horário) tirando da coluna 12 (antiga Sala B). */
 function widenTimeColumn(xml: string, delta = TIME_COL_EXTRA): string {
-  const grid = /<w:tblGrid>[\s\S]*?<\/w:tblGrid>/.exec(xml)?.[0];
+  const gridRe = /<w:tblGrid>[\s\S]*?<\/w:tblGrid>/;
+  const grid = gridRe.exec(xml)?.[0];
   if (!grid) return xml;
   const ws = [...grid.matchAll(/<w:gridCol w:w="(\d+)"\/>/g)].map((m) =>
     Number(m[1]),
@@ -164,24 +188,28 @@ function widenTimeColumn(xml: string, delta = TIME_COL_EXTRA): string {
     '<w:tblGrid>' +
     ws.map((v) => `<w:gridCol w:w="${v}"/>`).join('') +
     '</w:tblGrid>';
-  return xml.replace(grid, newGrid).replace(ROW_RE, (row) => {
-    let pos = 0;
-    let out = row;
-    for (const c of cells(row)) {
-      const span = cellSpan(c);
-      const covers = (col: number) => col >= pos && col < pos + span;
-      pos += span;
-      const d = (covers(0) ? delta : 0) - (covers(12) ? delta : 0);
-      if (d) {
-        const fixed = c.replace(
-          /<w:tcW w:w="\d+"/,
-          `<w:tcW w:w="${cellWidth(c) + d}"`,
-        );
-        out = out.replace(c, fixed);
+  // Todas as tabelas (uma por página) usam a mesma grade.
+  return xml
+    .split(grid)
+    .join(newGrid)
+    .replace(ROW_RE, (row) => {
+      let pos = 0;
+      let out = row;
+      for (const c of cells(row)) {
+        const span = cellSpan(c);
+        const covers = (col: number) => col >= pos && col < pos + span;
+        pos += span;
+        const d = (covers(0) ? delta : 0) - (covers(12) ? delta : 0);
+        if (d) {
+          const fixed = c.replace(
+            /<w:tcW w:w="\d+"/,
+            `<w:tcW w:w="${cellWidth(c) + d}"`,
+          );
+          out = out.replace(c, fixed);
+        }
       }
-    }
-    return out;
-  });
+      return out;
+    });
 }
 
 /** Preenche uma linha de parte numerada (ministério ou vida cristã). */
@@ -192,8 +220,9 @@ function fillNumberedRow(
   nameCell: number,
   clearCells: number[],
 ): string {
-  let row = template;
-  row = setCell(row, 1, `${num}. ${part.theme ?? '[Tema]'}`, true);
+  let row = setCell(template, 0, ''); // horário
+  // Sem minutos conhecidos: só o tema, sem "(X min)".
+  row = setCell(row, 1, `${num}. ${part.theme ?? '[Tema]'}`);
   for (const idx of clearCells) row = setCell(row, idx, '');
   if (part.names) row = setCell(row, nameCell, formatNames(part.names));
   return mergeCells(row, 1, 2); // tema ocupa a célula do rótulo
@@ -223,6 +252,9 @@ export async function fillS140Docx(
   /** Cada linha do modelo vira 0..n linhas na saída. */
   const out: string[][] = rows.map((r) => [r]);
   const spacer = rows[SPACER_TEMPLATE_ROW];
+  const tblStart = xml.lastIndexOf('<w:tbl>', xml.indexOf(rows[0]));
+  /** <w:tbl> + tblPr + tblGrid, para abrir a tabela de cada nova página. */
+  const tableHead = xml.slice(tblStart, xml.indexOf(rows[0]));
   const setRow = (idx: number, fn: (r: string) => string) => {
     out[idx] = [fn(out[idx][0])];
   };
@@ -245,7 +277,12 @@ export async function fillS140Docx(
       value ? setCell(r, idx, formatNames(value)) : r;
 
     if (wi in HEADER_ROWS) {
-      setRow(HEADER_ROWS[wi], (r) => setCell(r, 0, data.congregationName));
+      const hr = HEADER_ROWS[wi];
+      setRow(hr, (r) => setCell(r, 0, data.congregationName));
+      if (wi > 0) {
+        // Nova página: fecha a tabela, quebra a página e reabre a tabela.
+        out[hr] = [`</w:tbl>${PAGE_BREAK}${tableHead}`, ...out[hr]];
+      }
     }
 
     setRow(R(O_DATA), (r) =>
@@ -256,7 +293,11 @@ export async function fillS140Docx(
       ),
     );
     dropRow(R(O_CONSELHEIRO)); // sem Sala B
-    setRow(R(O_CANT1), (r) => name(r, 3, w.openingPrayer));
+    for (const o of TIMED_OFFSETS) setRow(R(o), (r) => setCell(r, 0, ''));
+    setRow(R(O_CANT1), (r) =>
+      name(setCell(r, 1, SONG_LABEL), 3, w.openingPrayer),
+    );
+    setRow(R(O_CANT2), (r) => setCell(r, 1, SONG_LABEL));
 
     // Tesouros
     setRow(R(O_TES_HDR), (r) => setCell(r, 1, '')); // tira "Sala B"
@@ -280,7 +321,7 @@ export async function fillS140Docx(
       fillNumberedRow(minTemplate, num++, p, 4, [2, 3]),
     );
 
-    // Nossa Vida Cristã (cântico do meio fica com o marcador)
+    // Nossa Vida Cristã
     const vcTemplate = rows[R(O_VC)];
     for (let i = 0; i < VC_ROWS; i++) dropRow(R(O_VC + i));
     out[R(O_VC)] = w.christianLife.map((p) =>
@@ -293,10 +334,13 @@ export async function fillS140Docx(
         w.study,
       ),
     );
-    setRow(R(O_CANT3), (r) => name(r, 3, w.closingPrayer));
+    setRow(R(O_CANT3), (r) =>
+      name(setCell(r, 1, SONG_LABEL), 3, w.closingPrayer),
+    );
 
-    if (wi < weeks.length - 1) {
-      out[last] = [...out[last], spacer]; // linha em branco entre semanas
+    // Linha em branco entre semanas da mesma página.
+    if (wi < weeks.length - 1 && !(wi + 1 in HEADER_ROWS)) {
+      out[last] = [...out[last], spacer];
     }
   }
 

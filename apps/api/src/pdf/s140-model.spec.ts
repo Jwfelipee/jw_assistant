@@ -171,9 +171,49 @@ describe('fillS140Docx', () => {
     expect(text).not.toContain('[Tema]');
     // Só 2 semanas: as outras 3 do modelo somem.
     expect(text.match(/LEITURA SEMANAL DA BÍBLIA/g)).toHaveLength(2);
-    // Dados que o app ainda não tem ficam com o marcador do modelo.
-    expect(text).toContain('Cântico [número]');
-    expect(text).toContain('(X min)');
+    // Dados que o app ainda não tem ficam só com o rótulo.
+    expect(text).toContain('Cântico');
+    expect(text).not.toContain('[número]');
+    expect(text).not.toContain('X min)');
+    expect(text).not.toContain('0:00');
+    // Minutos conhecidos continuam.
+    expect(text).toContain('(10 min)');
+    expect(text).toContain('(30 min)');
+  });
+
+  it('usa "Tesouros da Palavra de Deus" quando a parte 1 não tem tema', async () => {
+    const w = week('2026-12-10');
+    w.parts = w.parts.map((p) =>
+      p.partTypeCode === 'TESOUROS' ? { ...p, title: '' } : p,
+    );
+    const data = buildS140DocxData({ yearMonth: '2026-12', weeks: [w] }, 'C');
+    expect(data.weeks[0].treasures.theme).toBe('Tesouros da Palavra de Deus');
+    const text = await documentText(await fillS140Docx(TEMPLATE, data));
+    expect(text).toContain('1. Tesouros da Palavra de Deus');
+  });
+
+  it('quebra a página antes do cabeçalho da 3ª e da 5ª semana', async () => {
+    const pageBreaks = async (n: number) => {
+      const data = buildS140DocxData(
+        {
+          yearMonth: '2026-12',
+          weeks: Array.from({ length: n }, (_, i) =>
+            week(`2026-12-${String(3 + i * 7).padStart(2, '0')}`),
+          ),
+        },
+        'C',
+      );
+      const zip = await JSZip.loadAsync(await fillS140Docx(TEMPLATE, data));
+      const xml = await zip.file('word/document.xml')!.async('string');
+      return {
+        breaks: (xml.match(/<w:br w:type="page"\/>/g) ?? []).length,
+        tables: (xml.match(/<w:tbl>/g) ?? []).length,
+        headers: (xml.match(/>C</g) ?? []).length,
+      };
+    };
+    expect(await pageBreaks(2)).toEqual({ breaks: 0, tables: 1, headers: 1 });
+    expect(await pageBreaks(4)).toEqual({ breaks: 1, tables: 2, headers: 2 });
+    expect(await pageBreaks(5)).toEqual({ breaks: 2, tables: 3, headers: 3 });
   });
 
   it('clona linhas quando há mais partes que o modelo', async () => {
