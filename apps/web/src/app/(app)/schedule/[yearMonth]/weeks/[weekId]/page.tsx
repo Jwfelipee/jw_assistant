@@ -180,7 +180,13 @@ export default function WeekSchedulePage({ params }: PageProps) {
     return TOPIC_ORDER.map((topic) => ({
       topic,
       parts: week.parts.filter((p) => p.topic === topic),
-    })).filter((g) => g.parts.length > 0);
+    })).filter(
+      (g) =>
+        g.parts.length > 0 ||
+        // FSM e NVC sempre aparecem, mesmo vazias, para permitir adicionar partes.
+        g.topic === PartTopic.MINISTRY ||
+        g.topic === PartTopic.CHRISTIAN_LIFE,
+    );
   }, [week]);
 
   async function applyAssign(
@@ -697,6 +703,13 @@ export default function WeekSchedulePage({ params }: PageProps) {
               </button>
             ) : null}
           </div>
+          {(group.topic === PartTopic.MINISTRY ||
+            group.topic === PartTopic.CHRISTIAN_LIFE) &&
+          group.parts.length === 0 ? (
+            <p className="mt-[var(--space-4)] text-[var(--text-sm)] text-[var(--muted)]">
+              Nenhuma parte nesta seção. Use “+ Adicionar parte”.
+            </p>
+          ) : null}
           {group.topic === PartTopic.MINISTRY ? (
             <SortableWeekParts
               parts={group.parts.sort((a, b) => a.sortOrder - b.sortOrder)}
